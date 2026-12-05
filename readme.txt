@@ -1,5 +1,5 @@
 === Goplay Arena Facturation ===
-Version : 1.14.7
+Version : 1.14.8
 
 Outil de devis et factures de GB GLOBAL (Goplay Arena), accessible sur /facturation.
 Réservé aux administrateurs WordPress du site.
@@ -53,3 +53,6 @@ La désactivation de l'extension ne supprime aucune donnée.
 
 = 1.14.7 =
 - TVA par défaut des nouvelles lignes : 2,1 % (modifiable dans Réglages).
+
+= 1.14.8 =
+- Un devis émis mais jamais envoyé, signé ni payé peut être supprimé (bouton « Supprimer ce devis »). Les factures restent non supprimables.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Goplay Arena Facturation
  * Description: Devis, factures, acomptes et paiements SumUp pour GB GLOBAL (Goplay Arena). L'outil est accessible sur /facturation, réservé aux administrateurs du site.
- * Version: 1.14.7
+ * Version: 1.14.8
  * Update URI: https://github.com/fabricelau/goplay-facturation
  * Requires PHP: 7.4
  * Author: Goplay Arena
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('GPF_VERSION', '1.14.7');
+define('GPF_VERSION', '1.14.8');
 define('GPF_UPDATE_JSON', 'https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/update.json');
 define('GPF_DIR', plugin_dir_path(__FILE__));
 define('GPF_SLUG', 'facturation');
@@ -266,7 +266,7 @@ add_action('rest_api_init', function () {
             if (!gpf_valid_coll($c) || !gpf_valid_key($id)) return new WP_Error('bad', 'Chemin invalide', ['status' => 400]);
             if ($c === 'docs') {
                 $d = gpf_get('docs', $id);
-                if ($d && !empty($d['numero']) && empty($d['test'])) return new WP_Error('locked', 'Un document émis ne peut pas être supprimé.', ['status' => 409]);
+                if ($d && !empty($d['numero']) && empty($d['test']) && !gpf_quote_deletable($id, $d)) return new WP_Error('locked', 'Un document émis ne peut pas être supprimé.', ['status' => 409]);
             }
             $wpdb->delete(gpf_table(), ['coll' => $c, 'id' => $id], ['%s', '%s']);
             return rest_ensure_response(['ok' => true]);
@@ -788,6 +788,16 @@ function gpf_deposit_amount($d, $snap) {
     if (empty($d['acompteDemande'])) return 0;
     $pct = (float)($d['acomptePct'] ?? 30);
     return gpf_r2(gpf_totals($d, $snap)['ttc'] * $pct / 100);
+}
+/* A quote (never an invoice) may be deleted while nothing has happened with it:
+   never e-mailed, not signed, no payment, and no other document points to it. */
+function gpf_quote_deletable($id, $d) {
+    if (($d['type'] ?? '') !== 'devis') return false;
+    if (!in_array($d['statut'] ?? '', ['emis', 'refuse'], true)) return false;
+    if (!empty($d['envois']) || !empty($d['acceptation']) || !empty($d['paiement']) || !empty($d['sumupCheckouts']) || !empty($d['acompteCheckouts']) || !empty($d['factureId'])) return false;
+    global $wpdb;
+    $n = (int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . gpf_table() . " WHERE coll='docs' AND id<>%s AND data LIKE %s", $id, '%' . $wpdb->esc_like($id) . '%'));
+    return $n === 0;
 }
 function gpf_issued_deposits($devisId) {
     $out = [];
