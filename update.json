@@ -1,7 +1,7 @@
 {
-  "version": "1.15.2",
-  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.2.zip",
+  "version": "1.15.3",
+  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.3.zip",
   "requires_php": "7.4",
   "tested": "7.1",
-  "changelog": "Téléchargement au choix : facture acquittée ou facture à payer."
+  "changelog": "Envoi de la facture acquittée par e-mail depuis l'application."
 }
