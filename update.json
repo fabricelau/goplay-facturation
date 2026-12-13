@@ -1,7 +1,7 @@
 {
-  "version": "1.15.0",
-  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.0.zip",
+  "version": "1.15.1",
+  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.1.zip",
   "requires_php": "7.4",
   "tested": "7.1",
-  "changelog": "Facture acquittée proposée au moment de marquer une facture payée, avec aperçu."
+  "changelog": "Facture acquittée au format officiel (règlements reçus, net à payer 0,00 €)."
 }
