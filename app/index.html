@@ -559,6 +559,10 @@ const clientEmails=c=>c?[...new Set([c.email,...(Array.isArray(c.emails)?c.email
 function quoteDeletable(d){if(!d||d.type!=='devis'||!d.numero||d.test||!['emis','refuse'].includes(d.statut))return false;if((d.envois||[]).length||d.acceptation||d.paiement||(d.sumupCheckouts||[]).length||(d.acompteCheckouts||[]).length||d.factureId)return false;return !(S.allDocs||S.docs).some(x=>x.id!==d.id&&JSON.stringify(x).includes(d.id));}
 /* receipted invoice ("facture acquittée"): chosen when the invoice is marked paid */
 function acquitInfo(d){const pa=d&&d.paiement;if(!d||d.type!=='facture'||d.statut!=='payee'||!pa||!pa.acquit)return null;return {date:pa.date,mode:pa.mode||'',montant:totals(d).ttc};}
+/* a paid invoice can be downloaded as issued (to pay) or receipted */
+const hasPaidVersions=d=>!!d&&d.type==='facture'&&d.statut==='payee'&&!!d.paiement;
+const asToPay=d=>{const x={...d,statut:'emise'};delete x.paiement;return x;};
+const asAcquit=d=>({...d,paiement:{...d.paiement,acquit:true}});
 const lcFirst=t=>t?t[0].toLowerCase()+t.slice(1):'';
 const acquitText=a=>`Facture acquittée le ${fmtDate(a.date)} : la somme de ${eur(a.montant)} a été intégralement réglée${a.mode?' par '+lcFirst(a.mode):''}.`;
 const acquitRef=(d,a)=>(d.paiement&&d.paiement.ref&&!/^[a-z0-9]{20,}$/i.test(d.paiement.ref))?d.paiement.ref:'Facture '+(d.numero||'');
@@ -1125,7 +1129,7 @@ function roActions(d){
     :`<dl class="kv"><dt>Montant</dt><dd class="num">${eur(-t.ttc)}</dd><dt>Sur facture</dt><dd class="num">${esc(d.avoirDe||'—')}</dd></dl>`;
   const lastSend=(d.envois||[]).slice(-1)[0];
   main+=`<button class="btn ${d.type==='devis'&&d.statut==='emis'?'primary':''}" data-act="mail">Envoyer par e-mail</button>${d.type==='facture'&&(st==='emise'||st==='retard')?`<button class="btn ${st==='retard'?'primary':''}" data-act="relance">Envoyer une relance</button>`:''}${d.type==='devis'&&d.statut==='envoye'?`<button class="btn" data-act="relance">Relancer maintenant</button>`:''}${lastSend?`<span class="muted" style="font-size:12.5px">Dernier e-mail le ${fmtDate(lastSend.date)} (${lastSend.kind==='chorus'?'dépôt Chorus Pro':lastSend.kind==='relance-auto'?'relance automatique':lastSend.kind==='relance'?'relance':'envoi'})</span>`:''}${(ri=>!ri?'':ri.done?`<span class="muted" style="font-size:12.5px">Relance envoyée le ${fmtDate(ri.done)}.</span>`:ri.noEmail?`<span class="muted" style="font-size:12.5px">Pas de relance automatique : ce client n'a pas d'adresse e-mail.</span>`:ri.expires||ri.past?'':`<span class="muted" style="font-size:12.5px">Sans réponse, relance automatique le ${fmtDate(ri.due)}.</span>`)(relanceInfo(d))}`;
-  return `<div class="panel"><h3>Actions</h3>${info}${main}${reopen}${(d.corrections||[]).length?`<span class="muted" style="font-size:12.5px">Corrigée ${d.corrections.length} fois (dernière le ${fmtDate(d.corrections.slice(-1)[0].date.slice(0,10))}).</span>`:''}<button class="btn" data-act="pdf">${ICON.dl} Télécharger le PDF</button><button class="btn ghost" data-act="dup">Dupliquer en nouveau brouillon</button>${quoteDeletable(d)?`<button class="btn ghost" data-act="delq" style="color:var(--danger,#c0392b)">Supprimer ce devis</button>`:''}${S.dl?'':`<span class="hint muted" style="font-size:12.5px">Le téléchargement n'est pas disponible dans cette vue.</span>`}</div>
+  return `<div class="panel"><h3>Actions</h3>${info}${main}${reopen}${(d.corrections||[]).length?`<span class="muted" style="font-size:12.5px">Corrigée ${d.corrections.length} fois (dernière le ${fmtDate(d.corrections.slice(-1)[0].date.slice(0,10))}).</span>`:''}${hasPaidVersions(d)?`<button class="btn" data-act="pdf-acq">${ICON.dl} Facture acquittée (PDF)</button><button class="btn" data-act="pdf-topay">${ICON.dl} Facture à payer (PDF)</button>`:`<button class="btn" data-act="pdf">${ICON.dl} Télécharger le PDF</button>`}<button class="btn ghost" data-act="dup">Dupliquer en nouveau brouillon</button>${quoteDeletable(d)?`<button class="btn ghost" data-act="delq" style="color:var(--danger,#c0392b)">Supprimer ce devis</button>`:''}${S.dl?'':`<span class="hint muted" style="font-size:12.5px">Le téléchargement n'est pas disponible dans cette vue.</span>`}</div>
   ${d.type==='facture'&&isChorus(d)&&(st==='emise'||st==='retard')?`<div class="panel"><h3>Chorus Pro</h3><span class="muted" style="font-size:13px">Client public : dépose le PDF de cette facture sur Chorus Pro. Le client paiera par virement.</span>${(d.envois||[]).some(x=>x.kind==='chorus')?`<span class="muted" style="font-size:12.5px">✓ Déposée sur Chorus Pro le ${fmtDate((d.envois.find(x=>x.kind==='chorus')||{}).date)}.</span>`:`<button class="btn sm" data-act="chorusdone">Marquer comme déposée sur Chorus Pro</button>`}${d.lienPaiement?`<button class="btn sm" data-act="rmlink">Retirer le lien de paiement par carte</button>`:''}</div>`
    :HOSTED&&window.GPF.sumup&&d.type==='facture'&&(st==='emise'||st==='retard')?`<div class="panel"><h3>Paiement par carte</h3>${d.payToken?`<span class="muted" style="font-size:13px">Lien automatique, au bon montant. La facture passera en « Payée » toute seule après le paiement.</span><button class="btn ghost sm" data-act="rmlink">Retirer le lien (paiement par virement uniquement)</button><input type="text" readonly id="ro-paylink" value="${esc(d.lienPaiement)}"><button class="btn sm" data-act="copylink">Copier le lien</button>`:`<button class="btn sm" data-act="mklink">Créer le lien de paiement</button>`}</div>`
    :d.type==='facture'&&(st==='emise'||st==='retard')?`<div class="panel"><h3>Paiement par carte</h3><div class="field"><label for="ro-lien">Lien de paiement SumUp</label><input type="url" id="ro-lien" value="${esc(d.lienPaiement)}" placeholder="https://pay.sumup.com/…"></div><button class="btn sm" data-act="lien">Enregistrer le lien</button><span class="muted" style="font-size:12.5px">Crée le lien dans l'appli SumUp, colle-le ici, puis télécharge à nouveau le PDF.</span></div>`:''}
@@ -1168,6 +1172,8 @@ function bindRo(ed){
     if(a==='mail'||a==='relance')emailForm(d,a==='relance'?'relance':'envoi');
     if(a==='lien'){const v=$('#ro-lien').value.trim();const nd={...d,lienPaiement:v};await safe(()=>put('docs',nd),'Lien enregistré');S.edit=nd;updatePreview();}
     if(a==='pdf')downloadPdf(d);
+    if(a==='pdf-acq')downloadPdf(asAcquit(d));
+    if(a==='pdf-topay')downloadPdf(asToPay(d));
   });
 }
 async function deleteDraft(d){
@@ -1229,8 +1235,8 @@ function payForm(d){
 /* after payment: hand over the receipted invoice */
 function acquitDone(d){
   openModal(`<div class="panel-h"><h2>Facture acquittée prête</h2></div><div class="form"><div class="field full"><span class="hint">La facture ${esc(d.numero)} porte maintenant la mention « Acquittée ». Le PDF et l'e-mail l'incluent.</span></div></div>
-    <div class="foot"><button class="btn" data-a="close">Fermer</button>${S.dl?'<button class="btn" data-a="pdf">Télécharger le PDF</button>':''}<button class="btn primary" data-a="mail">Envoyer au client</button></div>`,dl=>dl.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;closeModal();
-      if(b.dataset.a==='pdf')downloadPdf(d);if(b.dataset.a==='mail')emailForm(d,'facture');}));
+    <div class="foot"><button class="btn" data-a="close">Fermer</button>${S.dl?'<button class="btn" data-a="pdf">Facture acquittée (PDF)</button><button class="btn" data-a="pdf-topay">Facture à payer (PDF)</button>':''}<button class="btn primary" data-a="mail">Envoyer au client</button></div>`,dl=>dl.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;closeModal();
+      if(b.dataset.a==='pdf')downloadPdf(asAcquit(d));if(b.dataset.a==='pdf-topay')downloadPdf(asToPay(d));if(b.dataset.a==='mail')emailForm(d,'facture');}));
 }
 
 /* ---------- paper (HTML preview) ---------- */
@@ -1528,7 +1534,7 @@ async function makePdf(d){
 }
 function pdfName(d){
   const kind=d.type==='devis'?'Devis':d.type==='avoir'?'Avoir':'Facture';
-  const sub=d.type!=='facture'?'':isAc(d)?'Acompte':(d.lignes||[]).some(l=>l.acompteRef)?'Solde':'';
+  const sub=[d.type!=='facture'?'':isAc(d)?'Acompte':(d.lignes||[]).some(l=>l.acompteRef)?'Solde':'',acquitInfo(d)?'Acquittee':''].filter(Boolean).join('_');
   const c=(d.client&&d.client.nom)||((clientById(d.clientId)||{}).nom)||'';
   /* Chorus Pro and most platforms refuse file names over 50 characters, accents and spaces: keep it short and plain */
   const plain=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9-]+/g,'-').replace(/-{2,}/g,'-').replace(/^-|-$/g,'');

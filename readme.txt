@@ -1,5 +1,5 @@
 === Goplay Arena Facturation ===
-Version : 1.15.1
+Version : 1.15.2
 
 Outil de devis et factures de GB GLOBAL (Goplay Arena), accessible sur /facturation.
 Réservé aux administrateurs WordPress du site.
@@ -63,3 +63,6 @@ La désactivation de l'extension ne supprime aucune donnée.
 
 = 1.15.1 =
 - Facture acquittée au format officiel : étiquette ACQUITTÉE, Déjà réglé / Net à payer 0,00 €, tableau des règlements reçus et mention en pied de page.
+
+= 1.15.2 =
+- Facture payée : deux boutons pour télécharger soit la facture acquittée, soit la facture à payer (telle qu'émise).
