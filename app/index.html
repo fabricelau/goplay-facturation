@@ -159,6 +159,11 @@ fieldset{border:0;margin:0;padding:0}
 .lines .w-q{width:72px}.lines .w-u{width:84px}.lines .w-p{width:110px}.lines .w-t{width:86px}.lines .w-tot{width:110px;text-align:right;padding-top:13px}
 .lines textarea{min-height:34px;margin-top:4px;font-size:13px;padding:6px 8px}
 .lines .l-num{display:none}
+.pp{position:relative}
+.pp-acq{margin-top:12px;border:1.5px solid #15803d;border-radius:6px;padding:8px 12px;display:flex;flex-direction:column;gap:2px}.pp-acq b{color:#15803d;letter-spacing:.04em}
+.pp-stamp{position:absolute;top:150px;right:36px;transform:rotate(-12deg);border:3px solid #15803d;color:#15803d;font-weight:800;font-size:26px;letter-spacing:.08em;padding:4px 14px;border-radius:6px;opacity:.85;pointer-events:none}
+.pay-prev{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:6px}
+.pay-prev .pp{transform:scale(.62);transform-origin:top left;width:161%}
 .add-row{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;align-items:center}
 .add-row select{width:auto;max-width:100%}
 .totals{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-top:1px solid var(--line);align-items:flex-end}
@@ -552,6 +557,10 @@ const splitEmails=v=>[...new Set(String(v||'').split(/[\s,;]+/).map(x=>x.trim())
 const clientEmails=c=>c?[...new Set([c.email,...(Array.isArray(c.emails)?c.emails:[])].filter(Boolean))]:[];
 /* an issued quote can be deleted while nothing has happened with it (same rule as the server) */
 function quoteDeletable(d){if(!d||d.type!=='devis'||!d.numero||d.test||!['emis','refuse'].includes(d.statut))return false;if((d.envois||[]).length||d.acceptation||d.paiement||(d.sumupCheckouts||[]).length||(d.acompteCheckouts||[]).length||d.factureId)return false;return !(S.allDocs||S.docs).some(x=>x.id!==d.id&&JSON.stringify(x).includes(d.id));}
+/* receipted invoice ("facture acquittée"): chosen when the invoice is marked paid */
+function acquitInfo(d){const pa=d&&d.paiement;if(!d||d.type!=='facture'||d.statut!=='payee'||!pa||!pa.acquit)return null;return {date:pa.date,mode:pa.mode||'',montant:totals(d).ttc};}
+const lcFirst=t=>t?t[0].toLowerCase()+t.slice(1):'';
+const acquitText=a=>`Payée le ${fmtDate(a.date)}${a.mode?' par '+lcFirst(a.mode):''} — montant reçu : ${eur(a.montant)}`;
 const isAc=d=>!!(d&&(d.acompteDe||d.acompteLibre));
 /* public-sector client invoiced through Chorus Pro: paid by bank transfer, never by card */
 const isChorus=d=>!!(d&&((d.client&&d.client.chorus)||((!d.numero||d.statut==='brouillon')&&(clientById(d.clientId)||{}).chorus)));
@@ -1202,12 +1211,25 @@ function acompteForm(d){
   });
 }
 function payForm(d){
+  const ch=!isChorus(d);
+  const draft=()=>({...d,statut:'payee',paiement:{date:$('#pay-date').value||today(),mode:$('#pay-mode').value,...($('#pay-acq').checked?{acquit:true}:{})}});
   openModal(`<div class="panel-h"><h2>Paiement de ${esc(d.numero)}</h2></div><div class="form">
     <div class="field"><label for="pay-date">Date du paiement</label><input type="date" id="pay-date" value="${today()}"></div>
     <div class="field"><label for="pay-mode">Mode</label><select id="pay-mode">${MODES.map(m=>`<option>${m}</option>`).join('')}</select></div>
-    <div class="field full"><span class="hint">Montant attendu : <b class="num">${eur(totals(d).ttc)}</b></span></div></div>
-    <div class="foot"><button class="btn" data-a="no">Annuler</button><button class="btn primary" data-a="ok">Marquer payée</button></div>`,dl=>dl.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;
-      if(b.dataset.a==='ok'){const nd={...d,statut:'payee',paiement:{date:$('#pay-date').value,mode:$('#pay-mode').value}};closeModal();await safe(()=>put('docs',nd),'Facture marquée payée');S.edit=nd;renderEditor();}else closeModal();}));
+    <div class="field full"><span class="hint">Montant attendu : <b class="num">${eur(totals(d).ttc)}</b></span></div>
+    <div class="field full"><label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer"><input type="checkbox" id="pay-acq" ${ch?'checked':''} style="width:18px;height:18px"> Préparer la facture acquittée (preuve de paiement pour le client)</label>
+      <div id="pay-prev-box"><span class="hint">Aperçu de la facture acquittée :</span><div class="pay-prev" id="pay-prev"></div></div></div></div>
+    <div class="foot"><button class="btn" data-a="no">Annuler</button><button class="btn primary" data-a="ok">Valider : marquer payée</button></div>`,dl=>{
+      const upd=()=>{const on=$('#pay-acq',dl).checked;$('#pay-prev-box',dl).hidden=!on;if(on)$('#pay-prev',dl).innerHTML=paperHtml(draft());};
+      ['change','input'].forEach(ev=>dl.addEventListener(ev,e=>{if(e.target.closest('#pay-date,#pay-mode,#pay-acq'))upd();}));upd();
+      dl.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;
+      if(b.dataset.a==='ok'){const nd=draft();closeModal();await safe(()=>put('docs',nd),'Facture marquée payée');S.edit=nd;renderEditor();if(nd.paiement.acquit)acquitDone(nd);}else closeModal();});});
+}
+/* after payment: hand over the receipted invoice */
+function acquitDone(d){
+  openModal(`<div class="panel-h"><h2>Facture acquittée prête</h2></div><div class="form"><div class="field full"><span class="hint">La facture ${esc(d.numero)} porte maintenant la mention « Acquittée ». Le PDF et l'e-mail l'incluent.</span></div></div>
+    <div class="foot"><button class="btn" data-a="close">Fermer</button>${S.dl?'<button class="btn" data-a="pdf">Télécharger le PDF</button>':''}<button class="btn primary" data-a="mail">Envoyer au client</button></div>`,dl=>dl.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;closeModal();
+      if(b.dataset.a==='pdf')downloadPdf(d);if(b.dataset.a==='mail')emailForm(d,'facture');}));
 }
 
 /* ---------- paper (HTML preview) ---------- */
@@ -1244,7 +1266,7 @@ function paperHtml(d){
   const s=d.entreprise||S.settings;const c=d.client&&locked(d)?d.client:snapshotClient(clientById(d.clientId));const t=totals(d);const fr=s.regimeTva==='franchise';
   const ttl=isAc(d)?"FACTURE D'ACOMPTE":{devis:'DEVIS',facture:'FACTURE',avoir:'AVOIR'}[d.type];
   const lines=(d.lignes||[]).filter(l=>l.designation||hasPrice(l));
-  return `<div class="pp">${d.statut==='brouillon'?'<div class="pp-wm">BROUILLON</div>':''}
+  return `<div class="pp">${d.statut==='brouillon'?'<div class="pp-wm">BROUILLON</div>':''}${acquitInfo(d)?'<div class="pp-stamp">ACQUITTÉE</div>':''}
    <div class="pp-top"><div class="pp-co">${S.settings.logo?`<img class="pp-logo" src="${S.settings.logo}" alt="">`:''}<b>${esc(s.nom||'Nom de ton entreprise')}</b>${coLines(s).map(esc).join('<br>')}</div>
    <div class="pp-title"><h4>${ttl}</h4><div class="n">${esc(d.numero||'N° attribué à l\'émission')}</div><div>Date : ${fmtDate(d.date)}</div>${d.type==='facture'?`<div>Échéance : ${fmtDate(d.echeance)}</div>`:''}${d.type==='devis'?`<div>Validité : ${fmtDate(d.validite)}</div>`:''}</div></div>
    <div class="pp-cl"><b>${esc(c?c.nom:'Client')}</b><br>${clLines(c).map(esc).join('<br>')}</div>
@@ -1255,8 +1277,9 @@ function paperHtml(d){
    </tbody></table>
    <div class="pp-tot">${(si=>si?`<div style="font-weight:600"><span>${esc(si.label)}</span><span class="r">${eur(si.gross)}</span></div>${si.deps.map(x=>`<div><span>Acompte déjà facturé${x.numero?' (n° '+esc(x.numero)+')':''}</span><span class="r">−${eur(x.mt)}</span></div>`).join('')}<div style="border-bottom:1px solid var(--paper-line);margin-bottom:6px;padding-bottom:4px"></div>`:'')(soldeInfo(d))}<div><span>Total HT</span><span class="r">${eur(t.ht)}</span></div>${fr?'':t.tvas.map(x=>`<div><span>TVA ${fmtTaux(x.taux)} sur ${fmtNum(x.base)}</span><span class="r">${eur(x.montant)}</span></div>`).join('')}
    <div class="g"><span>${d.type==='avoir'?'Total avoir TTC':soldeInfo(d)?'Montant restant à payer TTC':'Total TTC'}</span><span class="r">${eur(d.type==='avoir'?-t.ttc:t.ttc)}</span></div>${acompteDemande(d)?`<div style="font-weight:600;color:var(--paper-accent)"><span>Acompte à verser (${fmtNum(acompteDemande(d).pct,0)} %)</span><span class="r">${eur(acompteDemande(d).mt)}</span></div>`:''}</div>
-   ${linkOnPdf(d)?`<div class="pp-pay"><b>Payer par carte :</b> <a href="${esc(d.lienPaiement)}" target="_blank" rel="noopener" style="color:var(--paper-accent)">${esc(d.lienPaiement)}</a></div>`:''}
-   ${d.type==='facture'&&virLines(d,s).length?`<div class="pp-ment" style="margin-top:10px;color:var(--paper-ink)"><b>Par virement</b>${virLines(d,s).map(x=>'<br>'+esc(x)).join('')}</div>`:''}
+   ${(a=>a?`<div class="pp-acq"><b>✓ FACTURE ACQUITTÉE</b><span>${esc(acquitText(a))}</span></div>`:'')(acquitInfo(d))}
+   ${linkOnPdf(d)&&!acquitInfo(d)?`<div class="pp-pay"><b>Payer par carte :</b> <a href="${esc(d.lienPaiement)}" target="_blank" rel="noopener" style="color:var(--paper-accent)">${esc(d.lienPaiement)}</a></div>`:''}
+   ${d.type==='facture'&&!acquitInfo(d)&&virLines(d,s).length?`<div class="pp-ment" style="margin-top:10px;color:var(--paper-ink)"><b>Par virement</b>${virLines(d,s).map(x=>'<br>'+esc(x)).join('')}</div>`:''}
    ${d.notes?`<p style="margin-top:12px">${esc(d.notes).replace(/\n/g,'<br>')}</p>`:''}
    ${d.type==='devis'&&d.lienDevis?`<div class="pp-pay"><b>${d.acompteDemande&&HOSTED&&window.GPF.sumup?"Accepter ce devis et régler l'acompte en ligne":'Accepter ce devis en ligne'} :</b> <a href="${esc(d.lienDevis)}" target="_blank" rel="noopener" style="color:var(--paper-accent)">${esc(d.lienDevis)}</a></div>`:''}
    ${condLines(d).length?`<div class="pp-cond"><b>${condTitle(d)}</b>${condLines(d).map(x=>`<p>• ${esc(x)}</p>`).join('')}</div>`:''}
@@ -1327,7 +1350,14 @@ function buildPdf(d,fx){
   p.setDrawColor(...INK);p.setLineWidth(.4);p.line(tx,y-2,W-M,y-2);p.setLineWidth(.2);y+=3;
   txt(d.type==='avoir'?'Total avoir TTC':si?'Montant restant à payer TTC':'Total TTC',tx,y,{b:1,s:si?10:11});txt(eur(d.type==='avoir'?-t.ttc:t.ttc),W-M,y,{b:1,s:11,a:'right'});y+=10;
   const adm=acompteDemande(d);if(adm){y-=4;txt(`Acompte à verser (${fmtNum(adm.pct,0)} %)`,tx,y,{b:1,s:9.5,c:ACC});txt(eur(adm.mt),W-M,y,{b:1,s:9.5,c:ACC,a:'right'});y+=8;}
-  if(linkOnPdf(d)){
+  const acq=acquitInfo(d);
+  if(acq){const GR=[21,128,61];
+    /* stamp in the empty space left of the totals */
+    p.setFont(FF,'bold');p.setFontSize(24);p.setTextColor(...GR);p.text('ACQUITTÉE',M+8,y-14,{angle:12});
+    if(y+16>280){p.addPage();y=20;}
+    p.setDrawColor(...GR);p.setLineWidth(.6);p.roundedRect(M,y-4.5,W-2*M,13,1.5,1.5);p.setLineWidth(.2);
+    txt('FACTURE ACQUITTÉE',M+4,y+0.5,{b:1,s:10,c:GR});txt(acquitText(acq),M+4,y+5.6,{s:9});y+=15;}
+  if(linkOnPdf(d)&&!acq){
     const url=d.lienPaiement;p.setFont(FF,'normal');p.setFontSize(9);const ul=p.splitTextToSize(url,W-2*M-8);const bh=4.2+ul.length*4.2+4;
     if(y+bh>280){p.addPage();y=20;}
     p.setDrawColor(...ACC);p.setLineDashPattern([1,1],0);p.roundedRect(M,y-4.5,W-2*M,bh,1.5,1.5);p.setLineDashPattern([],0);
@@ -1337,7 +1367,7 @@ function buildPdf(d,fx){
     /* the whole box is a clickable link to the payment page */
     try{p.link(M,y-4.5,W-2*M,bh,{url});}catch(e){}
     y+=bh+2;}
-  if(d.type==='facture'&&virLines(d,s).length){const vl=virLines(d,s);if(y+vl.length*4+8>280){p.addPage();y=20;}txt('Par virement',M,y,{b:1,s:8.5});y+=4;vl.forEach(x=>{txt(x,M,y,{s:8.5});y+=4;});y+=3;}
+  if(d.type==='facture'&&!acq&&virLines(d,s).length){const vl=virLines(d,s);if(y+vl.length*4+8>280){p.addPage();y=20;}txt('Par virement',M,y,{b:1,s:8.5});y+=4;vl.forEach(x=>{txt(x,M,y,{s:8.5});y+=4;});y+=3;}
   if(d.notes){p.setFont(FF,'normal');p.setFontSize(9);p.setTextColor(...INK);const nl=p.splitTextToSize(d.notes,W-2*M);if(y+nl.length*4.2>280){p.addPage();y=20;}p.text(nl,M,y);y+=nl.length*4.2+4;}
   if(d.type==='devis'&&d.lienDevis){
     const url=d.lienDevis;p.setFont(FF,'normal');p.setFontSize(9);const ul=p.splitTextToSize(url,W-2*M-8);const bh=4.2+ul.length*4.2+4;
@@ -1780,6 +1810,8 @@ function mailVars(d){
 }
 function fillTpl(str,v){return String(str).replace(/\{(\w+)\}/g,(m,k)=>k in v?v[k]:m).replace(/ – (?=\n|$)/g,'').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();}
 function mailTemplate(d,kind){
+  const aq=acquitInfo(d);
+  if(aq&&kind!=='relance'){const v=mailVars(d);return {subject:`${isAc(d)?"Facture d'acompte":'Facture'} acquittée ${d.numero}`,body:fillTpl(`{bonjour}\n\nVeuillez trouver ci-joint ${isAc(d)?"la facture d'acompte":'la facture'} n° {numero} acquittée : nous avons bien reçu votre paiement de ${eur(aq.montant)} le ${fmtDate(aq.date)}${aq.mode?' ('+lcFirst(aq.mode)+')':''}.\n\nMerci pour votre confiance.\n\n{signature}`,v)};}
   const k=mailKind(d,kind);
   if(!k){const v=mailVars(d);return {subject:`Avoir ${d.numero}`,body:fillTpl(`{bonjour}\n\nVeuillez trouver ci-joint l'avoir n° {numero} relatif à la facture ${d.avoirDe||''}, d'un montant de {montant} TTC.\n\n{signature}`,v)};}
   const tp=mailTpl(k);const v=mailVars(d);let body=fillTpl(tp.corps,v);

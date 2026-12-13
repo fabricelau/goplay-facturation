@@ -1,5 +1,5 @@
 === Goplay Arena Facturation ===
-Version : 1.14.8
+Version : 1.15.0
 
 Outil de devis et factures de GB GLOBAL (Goplay Arena), accessible sur /facturation.
 Réservé aux administrateurs WordPress du site.
@@ -56,3 +56,7 @@ La désactivation de l'extension ne supprime aucune donnée.
 
 = 1.14.8 =
 - Un devis émis mais jamais envoyé, signé ni payé peut être supprimé (bouton « Supprimer ce devis »). Les factures restent non supprimables.
+
+= 1.15.0 =
+- « Marquer payée » propose la facture acquittée, avec un aperçu avant de valider (tampon ACQUITTÉE, date, mode et montant reçu).
+- La facture acquittée remplace les instructions de paiement, et l'e-mail confirme la réception du paiement.
