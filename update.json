@@ -1,7 +1,7 @@
 {
-  "version": "1.15.3",
-  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.3.zip",
+  "version": "1.15.4",
+  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.4.zip",
   "requires_php": "7.4",
   "tested": "7.1",
-  "changelog": "Envoi de la facture acquittée par e-mail depuis l'application."
+  "changelog": "RIB sur les devis qui demandent un acompte."
 }

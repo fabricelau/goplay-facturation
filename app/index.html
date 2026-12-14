@@ -559,6 +559,8 @@ const clientEmails=c=>c?[...new Set([c.email,...(Array.isArray(c.emails)?c.email
 function quoteDeletable(d){if(!d||d.type!=='devis'||!d.numero||d.test||!['emis','refuse'].includes(d.statut))return false;if((d.envois||[]).length||d.acceptation||d.paiement||(d.sumupCheckouts||[]).length||(d.acompteCheckouts||[]).length||d.factureId)return false;return !(S.allDocs||S.docs).some(x=>x.id!==d.id&&JSON.stringify(x).includes(d.id));}
 /* receipted invoice ("facture acquittée"): chosen when the invoice is marked paid */
 function acquitInfo(d){const pa=d&&d.paiement;if(!d||d.type!=='facture'||d.statut!=='payee'||!pa||!pa.acquit)return null;return {date:pa.date,mode:pa.mode||'',montant:totals(d).ttc};}
+/* bank details: on invoices still to pay, and on quotes that ask for a deposit */
+const showVir=d=>(d.type==='facture'&&!acquitInfo(d))||(d.type==='devis'&&!!acompteDemande(d));
 /* a paid invoice can be downloaded as issued (to pay) or receipted */
 const hasPaidVersions=d=>!!d&&d.type==='facture'&&d.statut==='payee'&&!!d.paiement;
 const asToPay=d=>{const x={...d,statut:'emise'};delete x.paiement;return x;};
@@ -1287,7 +1289,7 @@ function paperHtml(d){
    <div class="g"><span>${d.type==='avoir'?'Total avoir TTC':soldeInfo(d)?'Montant restant à payer TTC':'Total TTC'}</span><span class="r">${eur(d.type==='avoir'?-t.ttc:t.ttc)}</span></div>${(a=>a?`<div style="color:var(--paper-muted)"><span>Déjà réglé</span><span class="r">− ${eur(a.montant)}</span></div><div class="g" style="border-top-width:1px"><span>Net à payer</span><span class="r">${eur(0)}</span></div>`:'')(acquitInfo(d))}${acompteDemande(d)?`<div style="font-weight:600;color:var(--paper-accent)"><span>Acompte à verser (${fmtNum(acompteDemande(d).pct,0)} %)</span><span class="r">${eur(acompteDemande(d).mt)}</span></div>`:''}</div>
    ${(a=>a?`<div class="pp-regl"><h5>Règlements reçus</h5><table><thead><tr><th>Date</th><th>Mode de règlement</th><th>Référence</th><th class="r">Montant</th></tr></thead><tbody><tr><td>${fmtDate(a.date)}</td><td>${esc(a.mode||'—')}</td><td>${esc(acquitRef(d,a))}</td><td class="r">${eur(a.montant)}</td></tr></tbody></table></div>`:'')(acquitInfo(d))}
    ${linkOnPdf(d)&&!acquitInfo(d)?`<div class="pp-pay"><b>Payer par carte :</b> <a href="${esc(d.lienPaiement)}" target="_blank" rel="noopener" style="color:var(--paper-accent)">${esc(d.lienPaiement)}</a></div>`:''}
-   ${d.type==='facture'&&!acquitInfo(d)&&virLines(d,s).length?`<div class="pp-ment" style="margin-top:10px;color:var(--paper-ink)"><b>Par virement</b>${virLines(d,s).map(x=>'<br>'+esc(x)).join('')}</div>`:''}
+   ${showVir(d)&&virLines(d,s).length?`<div class="pp-ment" style="margin-top:10px;color:var(--paper-ink)"><b>${d.type==='devis'?"Pour verser l'acompte par virement":'Par virement'}</b>${virLines(d,s).map(x=>'<br>'+esc(x)).join('')}</div>`:''}
    ${d.notes?`<p style="margin-top:12px">${esc(d.notes).replace(/\n/g,'<br>')}</p>`:''}
    ${d.type==='devis'&&d.lienDevis?`<div class="pp-pay"><b>${d.acompteDemande&&HOSTED&&window.GPF.sumup?"Accepter ce devis et régler l'acompte en ligne":'Accepter ce devis en ligne'} :</b> <a href="${esc(d.lienDevis)}" target="_blank" rel="noopener" style="color:var(--paper-accent)">${esc(d.lienDevis)}</a></div>`:''}
    ${condLines(d).length?`<div class="pp-cond"><b>${condTitle(d)}</b>${condLines(d).map(x=>`<p>• ${esc(x)}</p>`).join('')}</div>`:''}
@@ -1380,7 +1382,7 @@ function buildPdf(d,fx){
     /* the whole box is a clickable link to the payment page */
     try{p.link(M,y-4.5,W-2*M,bh,{url});}catch(e){}
     y+=bh+2;}
-  if(d.type==='facture'&&!acq&&virLines(d,s).length){const vl=virLines(d,s);if(y+vl.length*4+8>280){p.addPage();y=20;}txt('Par virement',M,y,{b:1,s:8.5});y+=4;vl.forEach(x=>{txt(x,M,y,{s:8.5});y+=4;});y+=3;}
+  if(showVir(d)&&virLines(d,s).length){const vl=virLines(d,s);if(y+vl.length*4+8>280){p.addPage();y=20;}txt(d.type==='devis'?"Pour verser l'acompte par virement":'Par virement',M,y,{b:1,s:8.5});y+=4;vl.forEach(x=>{txt(x,M,y,{s:8.5});y+=4;});y+=3;}
   if(d.notes){p.setFont(FF,'normal');p.setFontSize(9);p.setTextColor(...INK);const nl=p.splitTextToSize(d.notes,W-2*M);if(y+nl.length*4.2>280){p.addPage();y=20;}p.text(nl,M,y);y+=nl.length*4.2+4;}
   if(d.type==='devis'&&d.lienDevis){
     const url=d.lienDevis;p.setFont(FF,'normal');p.setFontSize(9);const ul=p.splitTextToSize(url,W-2*M-8);const bh=4.2+ul.length*4.2+4;
@@ -1574,7 +1576,7 @@ function fmtIban(x){return String(x||'').replace(/\s+/g,'').toUpperCase().replac
 function virLines(d,s){
   s=s||S.settings;const iban=s.iban||S.settings.iban;if(!iban)return [];
   const tit=s.titulaire||S.settings.titulaire||s.nom||S.settings.nom||'';
-  const ref=`${isAc(d)?"Facture d'acompte":'Facture'} ${d.numero||''}`.trim();
+  const ref=d.type==='devis'?`Acompte devis ${d.numero||''}`.trim():`${isAc(d)?"Facture d'acompte":'Facture'} ${d.numero||''}`.trim();
   return [tit?'Titulaire : '+tit:'','IBAN : '+fmtIban(iban),(s.bic||S.settings.bic)?'BIC : '+(s.bic||S.settings.bic):'','Référence à indiquer : '+ref].filter(Boolean);
 }
 function titleCase(x){const small=['de','du','des','la','le','les','et','en','sur','aux','au'];return String(x||'').toLowerCase().replace(/[a-zà-ÿ0-9]+(['’][a-zà-ÿ]+)?/gi,(w,_,i)=>i>0&&small.includes(w)?w:w.charAt(0).toUpperCase()+w.slice(1)).replace(/\b(D|L)(['’])([a-zà-ÿ])/g,(m,a,b,c)=>a.toLowerCase()+b+c.toUpperCase()).replace(/^d(['’])/,'D$1').replace(/\b(Zi|Za|Zac|Zae|Bp|Cs|Rn|Rd|Cedex)\b/g,w=>w.toUpperCase());}
