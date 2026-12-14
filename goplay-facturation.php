@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Goplay Arena Facturation
  * Description: Devis, factures, acomptes et paiements SumUp pour GB GLOBAL (Goplay Arena). L'outil est accessible sur /facturation, réservé aux administrateurs du site.
- * Version: 1.15.5
+ * Version: 1.15.6
  * Update URI: https://github.com/fabricelau/goplay-facturation
  * Requires PHP: 7.4
  * Author: Goplay Arena
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('GPF_VERSION', '1.15.5');
+define('GPF_VERSION', '1.15.6');
 define('GPF_UPDATE_JSON', 'https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/update.json');
 define('GPF_DIR', plugin_dir_path(__FILE__));
 define('GPF_SLUG', 'facturation');
@@ -692,7 +692,10 @@ function gpf_cond_lines($d, $s) {
     foreach ($lines as $x) {
         if (in_array($x, $off, true)) continue;
         if (isset($d['montantFerme']) && $d['montantFerme'] === false && stripos($x, 'nombre de participants') !== false) continue;
-        if (!$ac) $x = preg_replace("/\\s+et de l['’]acompte(?=\\s*\\.?\\s*$)/iu", '', $x);
+        if (!$ac) {
+            $x = preg_replace("/\\s+et de l['’]acompte(?=\\s*\\.?\\s*$)/iu", '', $x);
+            if (stripos($x, 'acompte') !== false) continue; /* deposit-only condition, no deposit asked */
+        }
         $out[] = $x;
     }
     return $out;
