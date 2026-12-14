@@ -1,7 +1,7 @@
 {
-  "version": "1.15.4",
-  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.4.zip",
+  "version": "1.15.5",
+  "package": "https://raw.githubusercontent.com/fabricelau/goplay-facturation/main/dist/goplay-facturation-1.15.5.zip",
   "requires_php": "7.4",
   "tested": "7.1",
-  "changelog": "RIB sur les devis qui demandent un acompte."
+  "changelog": "Devis émis même si la fiche client est incomplète ; e-mail saisi à l'envoi enregistré dans la fiche."
 }

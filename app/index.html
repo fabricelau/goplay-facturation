@@ -600,7 +600,7 @@ function validateForEmit(d){
   if(!d.clientId||!clientById(d.clientId))e.push("Un client");
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d.date||''))e.push("Une date");
   const c=clientById(d.clientId);
-  if(c&&(!c.adresse||!c.ville))e.push("L'adresse du client");
+  if(c&&(!c.adresse||!c.ville)&&d.type!=='devis')e.push("L'adresse du client");
   const ls=(d.lignes||[]).filter(l=>l.designation&&(+l.qte));
   if(!ls.length)e.push("Au moins une ligne avec une désignation et une quantité");
   if((d.type==='facture'||d.type==='avoir')&&!d.seq){
@@ -1097,7 +1097,8 @@ async function emit(){
   const cc=clientById(d.clientId);
   const warn=cc&&cc.type==='pro'&&d.type!=='devis'&&!cc.siren?`<br><br><span style="color:var(--c-orange)">Ce client professionnel n'a pas de SIREN. Ce n'est pas bloquant aujourd'hui, mais il deviendra obligatoire sur les factures entre professionnels en septembre 2027.</span>`:'';
   const warn2=d.type==='facture'&&!isAc(d)&&!d.evtDate?`<br><br><span style="color:var(--c-orange)">Aucune date de session n'est indiquée. Si la prestation a eu lieu (ou aura lieu) à une autre date que celle de la facture, la loi impose de l'indiquer : ajoute-la dans « Date de la session ».</span>`:'';
-  if(!await confirmBox(`Émettre ${numero} ?`,msg+warn+warn2,'Émettre'))return;
+  const warn3=d.type==='devis'&&cc&&(!cc.adresse||!cc.ville)?`<br><br><span style="color:var(--c-orange)">L'adresse de ce client est incomplète. Ce n'est pas bloquant pour un devis, mais elle sera obligatoire sur la facture : pense à la compléter dans sa fiche.</span>`:'';
+  if(!await confirmBox(`Émettre ${numero} ?`,msg+warn+warn2+warn3,'Émettre'))return;
   cleanLines(d);
   if(HOSTED&&window.GPF.quoteBase&&d.type==='devis'&&!d.signToken){d.signToken=payToken();d.lienDevis=window.GPF.quoteBase+d.signToken+'/';}
   if(d.type!=='devis'&&isChorus(d)){d.lienPaiement='';delete d.payToken;}
@@ -1885,7 +1886,7 @@ function emailForm(d,kind){
   const fname=pdfName(d);
   openModal(`<div class="panel-h"><h2>${kind==='acquit'?'Envoi de la facture acquittée':(kind==='relance'?'Relance':'Envoi')+' de '+esc(TYPE_LBL[d.type].toLowerCase())} ${esc(d.numero||'')}</h2><button class="btn ghost sm" data-a="close" aria-label="Fermer">${ICON.x}</button></div>
     <div class="form">
-      <div class="field full"><label for="ml-to">Destinataire(s)</label>${known.length?`<div class="ml-tos" style="display:flex;flex-direction:column;gap:6px;margin-bottom:6px">${known.map((e,i)=>`<label class="row" style="gap:8px;cursor:pointer;font-weight:400;flex-wrap:nowrap"><input type="checkbox" class="ml-pick" value="${esc(e)}" ${i===0?'checked':''} style="width:18px;height:18px;flex:none"> <span style="overflow-wrap:anywhere">${esc(e)}</span></label>`).join('')}</div>`:''}<input type="text" id="ml-to" value="" placeholder="${known.length?'Autre(s) adresse(s), séparées par une virgule':'adresse@client.fr'}" autocomplete="off" inputmode="email"></div>
+      <div class="field full"><label for="ml-to">Destinataire(s)</label>${known.length?`<div class="ml-tos" style="display:flex;flex-direction:column;gap:6px;margin-bottom:6px">${known.map((e,i)=>`<label class="row" style="gap:8px;cursor:pointer;font-weight:400;flex-wrap:nowrap"><input type="checkbox" class="ml-pick" value="${esc(e)}" ${i===0?'checked':''} style="width:18px;height:18px;flex:none"> <span style="overflow-wrap:anywhere">${esc(e)}</span></label>`).join('')}</div>`:''}<input type="text" id="ml-to" value="" placeholder="${known.length?'Autre(s) adresse(s), séparées par une virgule':'Saisis l\'adresse e-mail du client'}" autocomplete="off" inputmode="email">${clientById(d.clientId)?`<label id="ml-keep-l" hidden style="display:flex;align-items:center;gap:8px;margin-top:6px;font-weight:400;font-size:13px;cursor:pointer"><input type="checkbox" id="ml-keep" checked style="width:16px;height:16px"> Enregistrer ${known.length?'cette adresse':'cette adresse'} dans la fiche du client</label>`:''}</div>
       <div class="field full"><label for="ml-sub">Objet</label><input type="text" id="ml-sub" value="${esc(tpl.subject)}"></div>
       <div class="field full copybox"><label for="ml-body">Message</label><textarea id="ml-body">${esc(tpl.body)}</textarea></div>
       <div class="field full"><span class="hint">${HOSTED?`Le PDF (${esc(fname)}) sera joint. L'e-mail part <b>directement</b> au client quand tu cliques sur Envoyer, et tu en reçois une copie.`:S.mcp?`Le PDF (${esc(fname)}) sera joint. Le message arrive dans tes <b>brouillons Gmail</b> : tu le relis et tu cliques sur Envoyer.`:"La création du brouillon Gmail n'est pas disponible dans cette vue. Copie le texte et joins le PDF téléchargé à ton e-mail."}</span></div>
@@ -1893,6 +1894,7 @@ function emailForm(d,kind){
     </div>
     <div class="foot">${mailKind(d,kind)?`<button class="btn ghost" data-a="tpl" style="margin-right:auto">Personnaliser le modèle</button>`:''}<button class="btn" data-a="copy">Copier le message</button>${S.mcp?`<button class="btn primary" data-a="gmail">${HOSTED?"Envoyer l'e-mail":'Créer le brouillon Gmail'}</button>`:`<button class="btn primary" data-a="pdf">Télécharger le PDF</button>`}</div>`,dl=>{
     dl.classList.add('wide');
+    dl.addEventListener('input',e=>{if(e.target.id==='ml-to'){const l=$('#ml-keep-l',dl);if(l)l.hidden=!e.target.value.trim();}});
     dl.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
       if(a==='close'){closeModal();if(S.edit&&!$('#editor').hidden&&locked(S.edit))renderEditor();return;}
       if(a==='tpl'){tplEditor(mailKind(d,kind),()=>emailForm(d,kind));return;}
@@ -1900,6 +1902,7 @@ function emailForm(d,kind){
       if(a==='pdf'){downloadPdf(d);return;}
       if(a==='gmail'){
         const extra=splitEmails($('#ml-to',dl).value);const badE=extra.find(e=>!EMAIL_RE.test(e));if(badE){toast('Adresse e-mail invalide : '+badE);return;}
+        {const kc=$('#ml-keep',dl),cl=clientById(d.clientId);if(kc&&kc.checked&&cl&&extra.length){const ems=[...new Set([...clientEmails(cl),...extra])];await safe(()=>put('clients',{...cl,emails:ems,email:ems[0]}));}}
         const tos=[...new Set([...$$('.ml-pick',dl).filter(i=>i.checked).map(i=>i.value),...extra])];if(!tos.length){toast('Choisis au moins un destinataire');return;}const addr=tos.join(', ');
         b.disabled=true;b.textContent=HOSTED?'Envoi…':'Création…';
         try{
